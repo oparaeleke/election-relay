@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.vercel/
+.env
+.env.*
+!.env.example
+*.local
+.DS_Store
+aws/.terraform/
+aws/**/.terraform/
+aws/*.tfstate
+aws/*.tfstate.*
+aws/**/*.tfstate
+aws/**/*.tfstate.*
+aws/*.tfvars
+aws/lambda_backend.zip
+*.log

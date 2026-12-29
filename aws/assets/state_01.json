@@ -1,0 +1,36 @@
+{
+  "state": {
+    "code": "1",
+    "name": "ABIA",
+    "lgas": [
+      {
+        "id": "1",
+        "name": "ABA NORTH",
+        "abbreviation": "01",
+        "state_id": "1",
+        "wards": [
+          {
+            "id": "1",
+            "name": "EZIAMA",
+            "abbreviation": "01",
+            "local_government_id": "1",
+            "pollingUnits": [
+              {
+                "id": "1",
+                "name": "ABIA POLY - ABIA POLY I",
+                "abbreviation": "005",
+                "state": "01",
+                "lga": "01",
+                "ward": "01",
+                "units": "005",
+                "delimitation": "01/01/01/005",
+                "remark": "EXISTING PU",
+                "precise_location": null
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

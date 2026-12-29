@@ -1,0 +1,5 @@
+-keep class com.amazonaws.** { *; }
+-keep class com.google.android.exoplayer2.** { *; }
+-dontwarn org.apache.commons.logging.**
+-dontwarn com.fasterxml.jackson.**
+-dontwarn org.joda.time.**

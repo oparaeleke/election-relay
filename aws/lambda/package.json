@@ -1,0 +1,9 @@
+{
+  "name": "election-relay-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cognito custom-auth, device registry, and segment presign for Election Relay. Runs on the Node.js 22 Lambda runtime, which includes the AWS SDK for JavaScript v3.",
+  "engines": {
+    "node": ">=22"
+  }
+}

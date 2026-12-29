@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Save Election Relay</title>
+    <style>
+      :root { color-scheme: dark; }
+      body { margin: 0; min-height: 100vh; background: #101410; color: #e7ecdf; font: 16px/1.45 ui-sans-serif, system-ui, sans-serif; }
+      main { max-width: 40rem; margin: 0 auto; padding: 3rem 1.25rem; }
+      h1 { font-size: 1.75rem; margin: 0 0 0.75rem; }
+      p { color: #b7c0b0; }
+      a.file, button {
+        display: inline-flex; align-items: center; height: 2.75rem; margin-top: 1rem;
+        padding: 0 1rem; border: 0; border-radius: 0.375rem; background: #e2b657;
+        color: #1a1408; font: inherit; text-decoration: none; cursor: pointer;
+      }
+      input { width: 100%; box-sizing: border-box; margin-top: 1rem; padding: 0.7rem 0.8rem; border-radius: 0.375rem; border: 1px solid #2c342c; background: #181d18; color: inherit; font: 13px/1.4 ui-monospace, monospace; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1 id="title">Saving…</h1>
+      <p id="status">If the file does not appear in your downloads, use the button or paste the address into a new tab.</p>
+      <p><button id="again" type="button">Save file again</button></p>
+      <p><a class="file" id="direct" href="election-relay.zip">Open the file directly</a></p>
+      <input id="url" readonly value="" />
+    </main>
+    <script>
+      var allowed = { "election-relay.zip": true, "election-relay-aws.zip": true, "election-relay-node.zip": true };
+      var asked = new URLSearchParams(location.search).get("file") || "election-relay.zip";
+      var name = allowed[asked] ? asked : "election-relay.zip";
+      var fileUrl = new URL(name, window.location.href).href.split("?")[0] + "?v=47&t=" + Date.now();
+      document.getElementById("title").textContent = name;
+      document.getElementById("url").value = fileUrl;
+      document.getElementById("direct").href = fileUrl;
+
+      function save() {
+        var anchor = document.createElement("a");
+        anchor.href = fileUrl;
+        anchor.download = name;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+      }
+
+      document.getElementById("again").addEventListener("click", save);
+      save();
+    </script>
+  </body>
+</html>
