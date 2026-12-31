@@ -18,18 +18,18 @@ android {
 
         // Fill these in before a live window. Empty values fail closed:
         // segments stay on disk, MQTT stays quiet, players show an empty bay.
-        buildConfigField("String", "COGNITO_REGION", "\"af-south-1\"")
-        buildConfigField("String", "COGNITO_USER_POOL_ID", "\"\"")
-        buildConfigField("String", "COGNITO_CLIENT_ID", "\"\"")
-        buildConfigField("String", "COGNITO_IDENTITY_POOL_ID", "\"\"")
-        buildConfigField("String", "IOT_ENDPOINT", "\"\"")
-        buildConfigField("String", "PRESIGN_URL", "\"\"")
-        buildConfigField("String", "REGISTER_DEVICE_URL", "\"\"")
-        buildConfigField("String", "PRIMARY_HLS", "\"\"")
-        buildConfigField("String", "SECONDARY_HLS", "\"\"")
-        buildConfigField("String", "CHAT_FEED_URL", "\"\"")
-        buildConfigField("String", "JURISDICTION_REGISTRY_BASE_URL", "\"\"")
-        buildConfigField("String", "DESK_URL", "\"\"")
+        buildConfigField("String", "COGNITO_REGION", "\"eu-west-2\"")
+        buildConfigField("String", "COGNITO_USER_POOL_ID", "\"eu-west-2_UAzTt8pmr\"")
+        buildConfigField("String", "COGNITO_CLIENT_ID", "\"7q3s59t7227nnvvt7oqthqrgrq\"")
+        buildConfigField("String", "COGNITO_IDENTITY_POOL_ID", "\"eu-west-2:2897c87c-5c14-42ca-8cc8-2a5e8daccbde\"")
+        buildConfigField("String", "IOT_ENDPOINT", "\"a2opug5j0z72z9-ats.iot.eu-west-2.amazonaws.com\"")
+        buildConfigField("String", "PRESIGN_URL", "\"lt1a7cpat7.execute-api.eu-west-2.amazonaws.com/presign\"")
+        buildConfigField("String", "REGISTER_DEVICE_URL", "\"https://lt1a7cpat7.execute-api.eu-west-2.amazonaws.com/register-device\"")
+        buildConfigField("String", "PRIMARY_HLS", "\"https://d3scbtqxbtx1u3.cloudfront.net/live\"")
+        buildConfigField("String", "SECONDARY_HLS", "\"https://d3scbtqxbtx1u3.cloudfront.net/live\"")
+        buildConfigField("String", "CHAT_FEED_URL", "\"https://d3scbtqxbtx1u3.cloudfront.net/chat/chat_feed.json\"")
+        buildConfigField("String", "JURISDICTION_REGISTRY_BASE_URL", "\"https://d3scbtqxbtx1u3.cloudfront.net\"")
+        buildConfigField("String", "DESK_URL", "\"https://2millioneyes.com\"")
     }
 
     buildTypes {
