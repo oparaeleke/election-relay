@@ -1,0 +1,44 @@
+name: phone-plane
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: plan only, unless you mean to change London
+        type: choice
+        options:
+          - plan
+          - apply
+jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      id-token: write
+      contents: read
+    defaults:
+      run:
+        working-directory: aws
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: eu-west-2
+      - run: aws sts get-caller-identity
+      - run: terraform init
+      - run: |
+          terraform plan -input=false \
+            -var aws_region=eu-west-2 \
+            -var ses_from_email=${{ secrets.SES_FROM_EMAIL }} \
+            -var desk_url=${{ secrets.DESK_URL }} \
+            -var cognito_sync_secret=${{ secrets.COGNITO_SYNC_SECRET }}
+      - if: inputs.action == 'apply'
+        run: |
+          terraform apply -input=false -auto-approve \
+            -var aws_region=eu-west-2 \
+            -var ses_from_email=${{ secrets.SES_FROM_EMAIL }} \
+            -var desk_url=${{ secrets.DESK_URL }} \
+            -var cognito_sync_secret=${{ secrets.COGNITO_SYNC_SECRET }}
