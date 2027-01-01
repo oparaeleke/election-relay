@@ -50,7 +50,6 @@ import gov.election.relay.RelayConfig
 import gov.election.relay.data.auth.DeviceRole
 import gov.election.relay.data.jurisdiction.JurisdictionDatabase
 import gov.election.relay.data.jurisdiction.PollingUnitEntity
-import gov.election.relay.data.jurisdiction.GpsPolicy
 import gov.election.relay.data.jurisdiction.WardFence
 import gov.election.relay.data.telemetry.DeviceVitals
 import gov.election.relay.data.telemetry.readDeviceVitals
@@ -97,7 +96,6 @@ data class BroadcastSnapshot(
     val wardId: String = "",
     val mqtt: String = "idle",
     val profile: String = "",
-    val source: String = "rear",
     val stampLat: Double = 0.0,
     val stampLng: Double = 0.0,
     val stampAt: Long = 0,
@@ -123,13 +121,10 @@ class CameraBroadcastService : LifecycleService() {
     @Volatile private var live = false
     @Volatile private var thermalHold = false
     @Volatile private var geoLocked = true
-    @Volatile private var gpsPicksUnit = true
     @Volatile private var pollingUnitId = ""
     @Volatile private var cameraReady = false
     @Volatile private var serviceError: String? = null
     private var profileLabel = ""
-    private var requestedQuality = "480"
-    private var requestedSource = CameraSource.REAR
     private var wardId = ""
     private var wardUnits: List<PollingUnitEntity> = emptyList()
     private var fused: FusedLocationProviderClient? = null
@@ -159,12 +154,6 @@ class CameraBroadcastService : LifecycleService() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (intent?.action == ACTION_SWITCH) {
-            switchSource(CameraSource.fromId(intent.getStringExtra(EXTRA_SOURCE)))
-            return START_STICKY
-        }
-        intent?.getStringExtra(EXTRA_QUALITY)?.let { requestedQuality = it }
-        intent?.getStringExtra(EXTRA_SOURCE)?.let { requestedSource = CameraSource.fromId(it) }
         startInForeground()
         if (!live) {
             live = true
@@ -234,25 +223,17 @@ class CameraBroadcastService : LifecycleService() {
             failCamera("The ward graph could not be read.")
             return
         }
+        if (located.isEmpty()) {
+            failCamera("No coordinates for ward $registeredWard. Register again while online.")
+            return
+        }
         wardId = registeredWard
         wardUnits = located
-        gpsPicksUnit = withContext(Dispatchers.IO) { GpsPolicy.required(RelayConfig.deskUrl, registeredWard) }
-        val registeredUnit = auth.boundPollingUnitId().orEmpty()
-        if (gpsPicksUnit) {
-            geoLocked = true
-            pollingUnitId = ""
-            if (located.isEmpty()) {
-                failCamera("No coordinates for ward $registeredWard. Register again while online.")
-                return
-            }
-            if (!hasLocationPermission()) {
-                failCamera("Fine location is required. GPS finds the polling unit.")
-                return
-            }
-        } else {
-            geoLocked = false
-            pollingUnitId = registeredUnit.ifBlank { located.firstOrNull()?.puCode.orEmpty() }
-            Log.i(TAG, "GPS location is off for $registeredWard. Using $pollingUnitId")
+        geoLocked = true
+        pollingUnitId = ""
+        if (!hasLocationPermission()) {
+            failCamera("Fine location is required to enforce the ward fence.")
+            return
         }
         val directory = File(filesDir, "chunk-cache").apply {
             if (!exists() && !mkdirs()) {
@@ -272,7 +253,6 @@ class CameraBroadcastService : LifecycleService() {
             scope = serviceScope,
         )
         uploader = upload
-        if (!gpsPicksUnit) upload.setPollingUnitId(pollingUnitId)
         upload.setSession(applicationContext, sliceSessionId)
         upload.setArchiveDirectory(File(directory, "archive"))
         upload.start()
@@ -287,7 +267,32 @@ class CameraBroadcastService : LifecycleService() {
         try {
             val provider = ProcessCameraProvider.getInstance(this).await()
             cameraProvider = provider
-            bindSelected(provider)
+            val selector = CameraSelector.DEFAULT_BACK_CAMERA
+            if (!provider.hasCamera(selector)) {
+                failCamera("No back camera on this device.")
+                return
+            }
+            val info = selector.filter(provider.availableCameraInfos).firstOrNull()
+                ?: provider.availableCameraInfos.firstOrNull()
+            if (info == null) {
+                failCamera("CameraX returned no camera info.")
+                return
+            }
+            val quality = chooseQuality(info)
+            if (quality == null) {
+                failCamera("This phone cannot record at 480p or 720p. Higher profiles are refused.")
+                return
+            }
+            val bitrate = if (quality == Quality.HD) HD_BITRATE else SD_BITRATE
+            profileLabel = if (quality == Quality.HD) "720p20" else "480p20"
+            val recorder = Recorder.Builder()
+                .setQualitySelector(QualitySelector.from(quality))
+                .setTargetVideoEncodingBitRate(bitrate)
+                .build()
+            videoCapture = VideoCapture.withOutput(recorder)
+            val camera = provider.bindToLifecycle(this, selector, videoCapture)
+            applyFpsCap(camera.cameraInfo, camera.cameraControl)
+            cameraReady = true
             publish()
             connectMqtt()
             heartbeatJob = serviceScope.launch(Dispatchers.IO) { heartbeat() }
@@ -298,77 +303,18 @@ class CameraBroadcastService : LifecycleService() {
         }
     }
 
-    private data class CaptureProfile(val quality: Quality, val bitrate: Int, val label: String)
-
-    private fun switchSource(source: CameraSource) {
-        requestedSource = source
-        val provider = cameraProvider
-        if (!live || provider == null) {
-            publish()
-            return
-        }
-        try {
-            activeRecording?.stop()
-        } catch (t: Throwable) {
-            Log.e(TAG, "stop before camera switch failed", t)
-        }
-        activeRecording = null
-        cameraReady = false
-        serviceScope.launch {
-            try {
-                provider.unbindAll()
-                bindSelected(provider)
-                publish()
-                updateNotification()
-            } catch (t: Throwable) {
-                Log.e(TAG, "camera switch failed", t)
-                serviceError = t.message ?: CameraSources.missingMessage(source)
-                publish()
-            }
-        }
-    }
-
-    private fun bindSelected(provider: ProcessCameraProvider) {
-        val selector = CameraSources.selector(provider, requestedSource)
-            ?: throw IllegalStateException(CameraSources.missingMessage(requestedSource))
-        val info = selector.filter(provider.availableCameraInfos).firstOrNull()
-            ?: throw IllegalStateException(CameraSources.missingMessage(requestedSource))
-        val quality = chooseQuality(info, requestedQuality)
-            ?: throw IllegalStateException("This camera cannot record at ${requestedQuality}p.")
-        profileLabel = "${quality.label} ${requestedSource.id}"
-        val recorder = Recorder.Builder()
-            .setQualitySelector(QualitySelector.from(quality.quality))
-            .setTargetVideoEncodingBitRate(quality.bitrate)
-            .build()
-        videoCapture = VideoCapture.withOutput(recorder)
-        val camera = provider.bindToLifecycle(this, selector, videoCapture)
-        applyFpsCap(camera.cameraInfo, camera.cameraControl)
-        cameraReady = true
-        serviceError = null
-        if (live && !geoLocked) {
-            try {
-                openNextLocked()
-            } catch (t: Throwable) {
-                Log.e(TAG, "resume after camera switch failed", t)
-            }
-        }
-    }
-
-    private fun chooseQuality(info: CameraInfo, requested: String): CaptureProfile? {
+    private fun chooseQuality(info: CameraInfo): Quality? {
         val supported = try {
             QualitySelector.getSupportedQualities(info)
         } catch (t: Throwable) {
             Log.e(TAG, "quality query failed", t)
             emptyList()
         }
-        // CameraX has no 960×540 rung. 540p uses the 720p encoder at a 540p bitrate.
-        val profile = when (requested) {
-            "1080" -> CaptureProfile(Quality.FHD, FHD_BITRATE, "1080p20")
-            "720" -> CaptureProfile(Quality.HD, HD_BITRATE, "720p20")
-            "540" -> CaptureProfile(Quality.HD, QHD_BITRATE, "540p20")
-            else -> CaptureProfile(Quality.SD, SD_BITRATE, "480p20")
+        return when {
+            supported.contains(Quality.SD) -> Quality.SD
+            supported.contains(Quality.HD) -> Quality.HD
+            else -> null
         }
-        return if (supported.contains(profile.quality)) profile else null
     }
 
     private fun applyFpsCap(
@@ -388,7 +334,7 @@ class CameraBroadcastService : LifecycleService() {
             )
             Log.i(TAG, "locked FPS to $chosen; device offered $ranges")
         } catch (t: Throwable) {
-            Log.e(TAG, "FPS lock failed; encoder still capped at the selected bitrate", t)
+            Log.e(TAG, "FPS lock failed; encoder still capped at 480p/720p bitrate", t)
         }
     }
 
@@ -651,7 +597,6 @@ class CameraBroadcastService : LifecycleService() {
             wardId = wardId,
             mqtt = _snapshot.value.mqtt,
             profile = profileLabel,
-            source = requestedSource.id,
             stampLat = stampLat,
             stampLng = stampLng,
             stampAt = System.currentTimeMillis(),
@@ -781,11 +726,6 @@ class CameraBroadcastService : LifecycleService() {
     private fun applyFence(latitude: Double, longitude: Double) {
         stampLat = latitude
         stampLng = longitude
-        if (!gpsPicksUnit) {
-            publish()
-            updateNotification()
-            return
-        }
         val hit = WardFence.nearestInside(wardUnits, latitude, longitude)
         cameraExecutor.execute {
             if (!live) return@execute
@@ -883,9 +823,6 @@ class CameraBroadcastService : LifecycleService() {
     companion object {
         const val ACTION_START = "gov.election.relay.action.START"
         const val ACTION_STOP = "gov.election.relay.action.STOP"
-        const val EXTRA_QUALITY = "quality"
-        const val EXTRA_SOURCE = "source"
-        const val ACTION_SWITCH = "gov.election.relay.action.SWITCH"
         private const val TAG = "CameraBroadcast"
         private const val CHANNEL_ID = "election_ingest"
         private const val NOTIF_ID = 42
@@ -893,9 +830,7 @@ class CameraBroadcastService : LifecycleService() {
         private const val HEARTBEAT_MS = 10_000L
         private const val WINDOW_MS = 48L * 60L * 60L * 1000L
         private const val SD_BITRATE = 900_000
-        private const val QHD_BITRATE = 1_140_000
         private const val HD_BITRATE = 1_600_000
-        private const val FHD_BITRATE = 3_600_000
 
         private val _snapshot = MutableStateFlow(BroadcastSnapshot())
         val snapshot: StateFlow<BroadcastSnapshot> = _snapshot.asStateFlow()
